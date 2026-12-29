@@ -43,8 +43,10 @@ psql_exec() {
   if [[ -z "${db}" ]]; then
     db="app"
   fi
+  # CNPG peer auth rejects kubectl-exec sessions for the app role on the
+  # Unix socket. Connect over TCP so password authentication is used.
   k exec "${pod}" -c postgres -- env PGPASSWORD="${pass}" \
-    psql -U "${user}" -d "${db}" -v ON_ERROR_STOP=1 -Atqc "${sql}"
+    psql -h 127.0.0.1 -U "${user}" -d "${db}" -v ON_ERROR_STOP=1 -Atqc "${sql}"
 }
 
 echo "=== seed parent database ==="

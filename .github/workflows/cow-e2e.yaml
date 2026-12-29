@@ -93,7 +93,7 @@ jobs:
         run: bash tests/cow/verify.sh
 
       - name: Debug CoW resources
-        if: always() && (steps.test.outcome != 'success')
+        if: failure()
         run: |
           CLUSTER_NAME=$(kind get clusters | head -n1 || true)
           if [ -n "$CLUSTER_NAME" ]; then

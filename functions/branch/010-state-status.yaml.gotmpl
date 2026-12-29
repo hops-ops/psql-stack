@@ -111,7 +111,9 @@
 
 {{- $cloneStorageClass := $state.branch.storage.class }}
 {{- if eq $effectiveMode "linkedClone" }}
-  {{- if not $state.branch.storage.classExplicit }}
+  {{- /* XRD default class is "psql". Treat that as unset so linked-clone
+         mode still restores onto longhorn-v2-linked-clone. */}}
+  {{- if or (not $state.branch.storage.classExplicit) (eq $state.branch.storage.class "psql") (eq $state.branch.storage.class "") }}
     {{- $cloneStorageClass = $state.linkedCloneStorageClass }}
   {{- end }}
 {{- end }}

@@ -78,6 +78,7 @@ spec:
   branch:
     storage:
       size: ${PARENT_SIZE}
+      class: longhorn-v2-linked-clone
   scaleToZero:
     enabled: false
 EOF
@@ -87,6 +88,9 @@ if ! wait_xr psqlbranches.hops.ops.com.ai "${BRANCH}" 30m; then
   kubectl get psqlbranch "${BRANCH}" -o yaml || true
   kubectl get objects.kubernetes.m.crossplane.io -o wide || true
   kubectl describe psqlbranch "${BRANCH}" || true
+  k get pvc,pods,volumesnapshot -A || true
+  k describe cluster.postgresql.cnpg.io "${BRANCH}" || true
+  k get events -A --sort-by=.lastTimestamp | tail -80 || true
   exit 1
 fi
 

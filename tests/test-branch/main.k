@@ -1466,6 +1466,39 @@ _cow_items = [
         }
     }
 
+    # XRD default branch.storage.class=psql must not pin a Longhorn CoW branch
+    # onto the EBS class name.
+    metav1alpha1.CompositionTest {
+        metadata.name = "linked-clone-ignores-default-psql-class"
+        spec = {
+            compositionPath = "apis/psqlbranches/composition.yaml"
+            xrdPath = "apis/psqlbranches/definition.yaml"
+            timeoutSeconds = 60
+            validate = False
+            xr = stacksv1alpha1.PSQLBranch {
+                metadata = {name = "br-cow-default-class", namespace = "default"}
+                spec = {
+                    clusterName = "my-cluster"
+                    source = {name = "src-app"}
+                    branch.storage = {size = "8Gi", class = "psql"}
+                    scaleToZero.enabled = False
+                }
+            }
+            observedResources = [
+                _ready_source_cluster("default", "br-cow-default-class-source-cluster"),
+                _ready_source_pvc("default", "br-cow-default-class-source-pvc", "longhorn-v2", "8Gi"),
+                _ready_source_storageclass("default", "br-cow-default-class-source-storageclass", "driver.longhorn.io", "v2"),
+                _ready_branch_snapshot("default", "br-cow-default-class-branch-snapshot"),
+            ]
+            assertResources = [{
+                apiVersion = "kubernetes.m.crossplane.io/v1alpha1"
+                kind = "Object"
+                metadata.name = "br-cow-default-class-cnpg-cluster"
+                spec.forProvider.manifest.spec.storage.storageClass = "longhorn-v2-linked-clone"
+            }]
+        }
+    }
+
     # Explicit snapshot mode keeps CSI restore even when the source is Longhorn V2.
     metav1alpha1.CompositionTest {
         metadata.name = "explicit-snapshot-mode-skips-linked-clone"

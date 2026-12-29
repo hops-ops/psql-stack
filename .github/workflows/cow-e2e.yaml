@@ -4,6 +4,7 @@ on:
   workflow_call:
 
 permissions:
+  actions: read
   contents: read
   packages: read
   id-token: write
@@ -66,12 +67,19 @@ jobs:
           output-credentials: true
 
       - name: Create AWS Credentials
+        env:
+          AWS_ACCESS_KEY_ID: ${{ steps.aws-oidc-creds.outputs.aws-access-key-id }}
+          AWS_SECRET_ACCESS_KEY: ${{ steps.aws-oidc-creds.outputs.aws-secret-access-key }}
+          AWS_SESSION_TOKEN: ${{ steps.aws-oidc-creds.outputs.aws-session-token }}
         run: |
           mkdir -p ~/.aws tests/e2etest-cow/secrets tests/e2etest-cow/env
-          echo "[default]" > ~/.aws/credentials
-          echo "aws_access_key_id = ${{ steps.aws-oidc-creds.outputs.aws-access-key-id }}" >> ~/.aws/credentials
-          echo "aws_secret_access_key = ${{ steps.aws-oidc-creds.outputs.aws-secret-access-key }}" >> ~/.aws/credentials
-          echo "aws_session_token = ${{ steps.aws-oidc-creds.outputs.aws-session-token }}" >> ~/.aws/credentials
+          umask 077
+          {
+            echo "[default]"
+            echo "aws_access_key_id = ${AWS_ACCESS_KEY_ID}"
+            echo "aws_secret_access_key = ${AWS_SECRET_ACCESS_KEY}"
+            echo "aws_session_token = ${AWS_SESSION_TOKEN}"
+          } > ~/.aws/credentials
           cp ~/.aws/credentials tests/e2etest-cow/secrets/aws-creds
           printf '%s' "034489662075" > tests/e2etest-cow/env/AWS_ACCOUNT_ID
           printf '%s' "us-east-2" > tests/e2etest-cow/env/AWS_REGION
@@ -83,7 +91,13 @@ jobs:
         id: test
         timeout-minutes: 120
         run: |
-          up test run tests/e2etest-cow --e2e --skip-control-plane-cleanup
+          bash tests/cow/watch-karpenter.sh &
+          watch_pid=$!
+          status=0
+          up test run tests/e2etest-cow --e2e --skip-control-plane-cleanup || status=$?
+          kill "${watch_pid}" >/dev/null 2>&1 || true
+          wait "${watch_pid}" >/dev/null 2>&1 || true
+          exit "${status}"
 
       - name: Verify copy-on-write branch
         if: steps.test.outcome == 'success'
@@ -102,6 +116,9 @@ jobs:
             kubectl describe eksclusters.aws.hops.ops.com.ai || true
             kubectl get releases.helm.m.crossplane.io -A || true
             kubectl describe release.helm.m.crossplane.io -l '!hops.ops.com.ai/managed' || true
+            kubectl get release.helm.m.crossplane.io -o yaml || true
+            kubectl logs -n crossplane-system -l pkg.crossplane.io/provider=provider-helm --tail=300 \
+              | grep -Eiv 'aws_secret_access_key|aws_session_token|aws_access_key_id|authorization:' || true
             kubectl get managed -A || true
           fi
 
@@ -124,3 +141,37 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ steps.aws-oidc-creds-refresh.outputs.aws-secret-access-key }}
           AWS_SESSION_TOKEN: ${{ steps.aws-oidc-creds-refresh.outputs.aws-session-token }}
         run: bash tests/cow/cleanup.sh
+
+  leftover-cleanup:
+    name: leftover-cleanup
+    needs:
+      - test
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::034489662075:role/hops-github-actions
+          aws-region: us-east-2
+          role-duration-seconds: 3600
+
+      - name: Delete leftover e2e-cow clusters
+        env:
+          AWS_REGION: us-east-2
+          AWS_ACCOUNT_ID: "034489662075"
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        run: bash tests/cow/leftover-cleanup.sh

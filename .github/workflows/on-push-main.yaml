@@ -15,6 +15,7 @@ on:
       - "upbound.yaml"
 
 permissions:
+  actions: read
   packages: write
   contents: write
   issues: write

@@ -15,6 +15,9 @@ import models.io.upbound.dev.meta.v1alpha1 as metav1alpha1
 
 _creds = file.read("secrets/aws-creds")
 _base64_creds = base64.encode(_creds)
+_aws_access_key_id = [line.split("=", 1)[1].strip() for line in _creds.split("\n") if line.strip().startswith("aws_access_key_id")][0]
+_aws_secret_access_key = [line.split("=", 1)[1].strip() for line in _creds.split("\n") if line.strip().startswith("aws_secret_access_key")][0]
+_aws_session_token = [line.split("=", 1)[1].strip() for line in _creds.split("\n") if line.strip().startswith("aws_session_token")][0]
 _region = file.read("env/AWS_REGION").strip()
 _account_id = file.read("env/AWS_ACCOUNT_ID").strip()
 _admin_role_arn = file.read("env/ADMIN_ROLE_ARN").strip()
@@ -70,6 +73,54 @@ _items = [
             skipDelete = True
 
             initResources = [
+                {
+                    apiVersion = "v1"
+                    kind = "Secret"
+                    metadata = {
+                        name = "provider-helm-aws"
+                        namespace = "crossplane-system"
+                    }
+                    data = {
+                        AWS_ACCESS_KEY_ID = base64.encode(_aws_access_key_id)
+                        AWS_SECRET_ACCESS_KEY = base64.encode(_aws_secret_access_key)
+                        AWS_SESSION_TOKEN = base64.encode(_aws_session_token)
+                    }
+                }
+                {
+                    apiVersion = "pkg.crossplane.io/v1beta1"
+                    kind = "DeploymentRuntimeConfig"
+                    metadata.name = "provider-helm-public-ecr"
+                    spec.deploymentTemplate.spec = {
+                        selector.matchLabels = {
+                            "pkg.crossplane.io/provider" = "provider-helm-public-ecr"
+                        }
+                        template.metadata.labels = {
+                            "pkg.crossplane.io/provider" = "provider-helm-public-ecr"
+                        }
+                        template.spec.containers = [
+                            {
+                                name = "package-runtime"
+                                env = [
+                                    {
+                                        name = "AWS_ACCESS_KEY_ID"
+                                        valueFrom.secretKeyRef = {name = "provider-helm-aws", key = "AWS_ACCESS_KEY_ID"}
+                                    }
+                                    {
+                                        name = "AWS_SECRET_ACCESS_KEY"
+                                        valueFrom.secretKeyRef = {name = "provider-helm-aws", key = "AWS_SECRET_ACCESS_KEY"}
+                                    }
+                                    {
+                                        name = "AWS_SESSION_TOKEN"
+                                        valueFrom.secretKeyRef = {name = "provider-helm-aws", key = "AWS_SESSION_TOKEN"}
+                                    }
+                                    {name = "AWS_REGION", value = "us-east-1"}
+                                    {name = "AWS_DEFAULT_REGION", value = "us-east-1"}
+                                    {name = "AWS_EC2_METADATA_DISABLED", value = "true"}
+                                ]
+                            }
+                        ]
+                    }
+                }
                 {
                     apiVersion = "pkg.crossplane.io/v1"
                     kind = "Configuration"
@@ -154,6 +205,15 @@ _items = [
                     spec = {
                         package = "xpkg.crossplane.io/crossplane-contrib/provider-kubernetes:v1.2.0"
                         runtimeConfigRef.name = "crossplane-contrib-provider-kubernetes"
+                    }
+                }
+                {
+                    apiVersion = "pkg.crossplane.io/v1"
+                    kind = "Provider"
+                    metadata.name = "crossplane-contrib-provider-helm"
+                    spec = {
+                        package = "xpkg.crossplane.io/crossplane-contrib/provider-helm:v1.6.0"
+                        runtimeConfigRef.name = "provider-helm-public-ecr"
                     }
                 }
                 {

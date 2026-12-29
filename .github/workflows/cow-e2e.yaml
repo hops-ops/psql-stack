@@ -11,7 +11,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 300
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -99,10 +99,28 @@ jobs:
           if [ -n "$CLUSTER_NAME" ]; then
             kind export kubeconfig --name "$CLUSTER_NAME"
             kubectl get psqlstacks,psqlclusters,psqlbranches,longhornstacks,eksclusters -A || true
+            kubectl describe eksclusters.aws.hops.ops.com.ai || true
+            kubectl get releases.helm.m.crossplane.io -A || true
+            kubectl describe release.helm.m.crossplane.io -l '!hops.ops.com.ai/managed' || true
             kubectl get managed -A || true
           fi
 
+      - name: Refresh AWS Credentials
+        if: always()
+        id: aws-oidc-creds-refresh
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::034489662075:role/hops-github-actions
+          aws-region: us-east-2
+          role-duration-seconds: 7200
+          output-credentials: true
+
       - name: Cleanup
         if: always()
-        timeout-minutes: 60
+        timeout-minutes: 120
+        env:
+          AWS_REGION: us-east-2
+          AWS_ACCESS_KEY_ID: ${{ steps.aws-oidc-creds-refresh.outputs.aws-access-key-id }}
+          AWS_SECRET_ACCESS_KEY: ${{ steps.aws-oidc-creds-refresh.outputs.aws-secret-access-key }}
+          AWS_SESSION_TOKEN: ${{ steps.aws-oidc-creds-refresh.outputs.aws-session-token }}
         run: bash tests/cow/cleanup.sh

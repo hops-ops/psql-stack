@@ -159,9 +159,12 @@ spec:
                         type: string
                         default: ""
                       class:
-                        description: Branch StorageClass. Defaults to "psql" — the StorageClass composed by PSQLStack. Override only when forking onto a different driver than the source.
+                        description: |
+                          Branch StorageClass. When omitted, defaults to `psql`,
+                          or to the linked-clone class when the branch is a
+                          Longhorn V2 copy-on-write fork. Override only when
+                          forking onto a different driver than the source.
                         type: string
-                        default: psql
 
               app:
                 description: |

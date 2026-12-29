@@ -71,7 +71,7 @@
   "size" $storageSpec.size
   "class" $storageClassName
 }}
-{{- $longhornStorage := or (eq $storageClassName "longhorn-v2") (contains "longhorn" $storageClassName) }}
+{{- $longhornStorage := or (eq $storageClassName "longhorn-v2") (eq $storageClassName "longhorn-v2-linked-clone") }}
 {{- $schedSpec := $spec.scheduling | default dict }}
 {{- $storageNvme := $schedSpec.storageNvme | default "auto" }}
 {{- $scheduleOnStorageNvme := false }}
@@ -161,9 +161,13 @@
 {{- if hasKey $branchSpec "enabled" }}
   {{- $branchEnabled = $branchSpec.enabled }}
 {{- end }}
-{{- $branchSnapshotClass := $branchSpec.snapshotClassName | default "psql" }}
-{{- if and $longhornStorage (eq $branchSnapshotClass "psql") }}
-  {{- $branchSnapshotClass = "longhorn-snap" }}
+{{- $branchSnapshotClass := $branchSpec.snapshotClassName | default "" }}
+{{- if not $branchSnapshotClass }}
+  {{- if $longhornStorage }}
+    {{- $branchSnapshotClass = "longhorn-snap" }}
+  {{- else }}
+    {{- $branchSnapshotClass = "psql" }}
+  {{- end }}
 {{- end }}
 {{- $branching := dict
   "enabled" $branchEnabled

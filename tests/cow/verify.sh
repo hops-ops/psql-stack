@@ -129,8 +129,8 @@ if [[ -z "${LH_CLONE_MODE}" ]]; then
   LH_CLONE_MODE="$(k get volumes.longhorn.io -n longhorn-system "${PV_NAME}" -o jsonpath='{.status.cloneMode}' 2>/dev/null || true)"
 fi
 echo "Longhorn volume ${PV_NAME} cloneMode=${LH_CLONE_MODE:-unknown}"
-if [[ -n "${LH_CLONE_MODE}" && "${LH_CLONE_MODE}" != "linked-clone" ]]; then
-  echo "Longhorn volume is not a linked clone" >&2
+if [[ "${LH_CLONE_MODE}" != "linked-clone" ]]; then
+  echo "Longhorn volume is not a linked clone (cloneMode=${LH_CLONE_MODE:-missing})" >&2
   k get volumes.longhorn.io -n longhorn-system "${PV_NAME}" -o yaml || true
   exit 1
 fi
@@ -171,8 +171,17 @@ wait_gone() {
   local desc="$1"
   shift
   local deadline=$((SECONDS + 600))
+  local output status
   while (( SECONDS < deadline )); do
-    if ! "$@" >/dev/null 2>&1; then
+    set +e
+    output="$("$@" --ignore-not-found -o name 2>&1)"
+    status=$?
+    set -e
+    if [[ "${status}" -ne 0 ]]; then
+      echo "failed to check whether ${desc} was deleted: ${output}" >&2
+      return 1
+    fi
+    if [[ -z "${output}" ]]; then
       echo "${desc} deleted"
       return 0
     fi

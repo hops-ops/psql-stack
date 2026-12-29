@@ -69,7 +69,7 @@
 # Branch size — empty here is intentional. The cnpg-cluster template falls
 # back to source.storage.size when the branch size is unset; the previous
 # `default "10Gi"` was a footgun (sources >10Gi silently mis-sized).
-{{- $branchStorageClass := $branchStorageSpec.class | default "psql" }}
+{{- $branchStorageClass := $branchStorageSpec.class | default "" }}
 {{- $branch := dict
   "instances" ($branchSpec.instances | default 1)
   "storage" (dict

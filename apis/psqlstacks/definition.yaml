@@ -222,9 +222,10 @@ spec:
                 type: object
                 properties:
                   enabled:
-                    description: Compose the StorageClass. Defaults to true.
+                    description: |
+                      Compose the StorageClass. When omitted, defaults to true
+                      for the EBS backend and false for `storageBackend: longhorn`.
                     type: boolean
-                    default: true
                   name:
                     description: StorageClass name. Defaults to "psql" — PSQLCluster + PSQLBranch reference this name.
                     type: string
@@ -272,9 +273,10 @@ spec:
                 type: object
                 properties:
                   enabled:
-                    description: Compose the VolumeSnapshotClass. Defaults to true.
+                    description: |
+                      Compose the VolumeSnapshotClass. When omitted, defaults to
+                      true for the EBS backend and false for `storageBackend: longhorn`.
                     type: boolean
-                    default: true
                   name:
                     description: VolumeSnapshotClass name. Defaults to "psql" — PSQLBranch references this name.
                     type: string

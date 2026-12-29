@@ -1519,17 +1519,30 @@ _cow_items = [
             }
             observedResources = [
                 _ready_source_cluster("default", "br-snap-source-cluster"),
+                _ready_source_pvc("default", "br-snap-source-pvc", "longhorn-v2", "8Gi"),
+                _ready_source_storageclass("default", "br-snap-source-storageclass", "driver.longhorn.io", "v2"),
                 _ready_branch_snapshot("default", "br-snap-branch-snapshot"),
             ]
-            assertResources = [{
-                apiVersion = "kubernetes.m.crossplane.io/v1alpha1"
-                kind = "Object"
-                metadata.name = "br-snap-cnpg-cluster"
-                spec.forProvider.manifest.spec.storage = {
-                    size = "8Gi"
-                    storageClass = "longhorn-v2"
+            assertResources = [
+                {
+                    apiVersion = "kubernetes.m.crossplane.io/v1alpha1"
+                    kind = "Object"
+                    metadata.name = "br-snap-cnpg-cluster"
+                    spec.forProvider.manifest.spec.storage = {
+                        size = "8Gi"
+                        storageClass = "longhorn-v2"
+                    }
                 }
-            }]
+                {
+                    apiVersion = "hops.ops.com.ai/v1alpha1"
+                    kind = "PSQLBranch"
+                    metadata.name = "br-snap"
+                    status = {
+                        mode = "snapshot"
+                        bootstrapMethod = "volumeSnapshot"
+                    }
+                }
+            ]
         }
     }
 ]

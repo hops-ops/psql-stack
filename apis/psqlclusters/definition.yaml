@@ -99,8 +99,7 @@ spec:
                   volumes live on Karpenter nodes tainted
                   `hops.ops.com.ai/storage=nvme:NoSchedule`. `storageNvme: auto`
                   adds that toleration and node selector when `storage.class`
-                  is a Longhorn class (`longhorn-v2` or a name containing
-                  `longhorn`).
+                  is `longhorn-v2` or `longhorn-v2-linked-clone`.
                 type: object
                 properties:
                   storageNvme:
@@ -272,9 +271,12 @@ spec:
                     type: boolean
                     default: true
                   snapshotClassName:
-                    description: VolumeSnapshotClass name composed by psql-stack (default "psql"). PSQLBranch references this name to fork the cluster's PVC. When `storage.class` is Longhorn V2 and this is left at the default, the cluster labels `longhorn-snap`.
+                    description: |
+                      VolumeSnapshotClass name used to fork this cluster's PVC.
+                      When omitted, defaults to `psql`, or to `longhorn-snap`
+                      when `storage.class` is a Longhorn V2 class. An explicit
+                      value is preserved.
                     type: string
-                    default: psql
 
               monitoring:
                 description: Add Prometheus scrape configuration. CNPG operator handles the actual PodMonitor creation when `monitoring.enablePodMonitor` is set on the Cluster CR.

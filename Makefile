@@ -129,9 +129,11 @@ e2e:
 	up test run tests/e2etest-psql --e2e
 
 cow-e2e:
-	up test run tests/e2etest-cow --e2e --skip-control-plane-cleanup
-	bash tests/cow/verify.sh
-	bash tests/cow/cleanup.sh
+	@status=0; \
+	up test run tests/e2etest-cow --e2e --skip-control-plane-cleanup || status=$$?; \
+	if [ $$status -eq 0 ]; then bash tests/cow/verify.sh || status=$$?; fi; \
+	bash tests/cow/cleanup.sh || { cleanup_status=$$?; if [ $$status -eq 0 ]; then status=$$cleanup_status; fi; }; \
+	exit $$status
 
 publish:
 	@if [ -z "$(tag)" ]; then echo "Error: tag is not set. Usage: make publish tag=<version>"; exit 1; fi

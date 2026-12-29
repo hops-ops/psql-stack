@@ -78,10 +78,20 @@
 # Override both together for non-EKS targets (hostpath.csi.k8s.io for kind,
 # driver.longhorn.io for self-managed Longhorn, etc.).
 # ==============================================================================
+{{- $storageBackend := $spec.storageBackend | default "ebs" }}
+{{- $longhornSpec := $spec.longhorn | default dict }}
+{{- $longhorn := dict
+  "storageClassName" ($longhornSpec.storageClassName | default "longhorn-v2")
+  "linkedCloneStorageClassName" ($longhornSpec.linkedCloneStorageClassName | default "longhorn-v2-linked-clone")
+  "snapshotClassName" ($longhornSpec.snapshotClassName | default "longhorn-snap")
+}}
+
 {{- $storageSpec := $spec.storageClass | default dict }}
 {{- $storageEnabled := true }}
 {{- if hasKey $storageSpec "enabled" }}
   {{- $storageEnabled = $storageSpec.enabled }}
+{{- else if eq $storageBackend "longhorn" }}
+  {{- $storageEnabled = false }}
 {{- end }}
 {{- $storageAllowExpansion := true }}
 {{- if hasKey $storageSpec "allowVolumeExpansion" }}
@@ -102,6 +112,8 @@
 {{- $snapshotEnabled := true }}
 {{- if hasKey $snapshotSpec "enabled" }}
   {{- $snapshotEnabled = $snapshotSpec.enabled }}
+{{- else if eq $storageBackend "longhorn" }}
+  {{- $snapshotEnabled = false }}
 {{- end }}
 {{- $snapshotClass := dict
   "enabled" $snapshotEnabled
@@ -155,6 +167,8 @@
     "values" ($atlas.values | default dict)
     "overrideAllValues" ($atlas.overrideAllValues | default dict)
   )
+  "storageBackend" $storageBackend
+  "longhorn" $longhorn
   "storageClass" $storageClass
   "snapshotClass" $snapshotClass
   "observed" (dict)

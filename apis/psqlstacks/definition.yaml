@@ -29,6 +29,12 @@ spec:
           together for non-EKS targets (e.g. `hostpath.csi.k8s.io` for kind tests,
           `driver.longhorn.io` for self-managed). Per-app serving clusters live in
           PSQLCluster; ephemeral forks in PSQLBranch.
+
+          Set `storageBackend: longhorn` on clusters that already run
+          longhorn-stack. The stack then consumes the published Longhorn V2
+          classes (`longhorn-v2`, `longhorn-v2-linked-clone`, `longhorn-snap`)
+          instead of composing EBS `psql` classes, and PSQLBranch can create
+          zero-copy copy-on-write forks.
         type: object
         properties:
           spec:
@@ -169,6 +175,39 @@ spec:
                     description: Helm values that replace all defaults for this component.
                     type: object
                     x-kubernetes-preserve-unknown-fields: true
+              storageBackend:
+                description: |
+                  Storage backend for this platform install. `ebs` (default)
+                  keeps the composed `psql` EBS StorageClass + VolumeSnapshotClass
+                  and snapshot-restore branching. `longhorn` expects longhorn-stack
+                  on the target cluster and publishes Longhorn V2 class names in
+                  status so PSQLCluster and PSQLBranch can use copy-on-write
+                  linked clones. When `longhorn`, composing the EBS `psql`
+                  StorageClass and VolumeSnapshotClass is disabled unless those
+                  `enabled` flags are set explicitly.
+                type: string
+                enum:
+                - ebs
+                - longhorn
+                default: ebs
+              longhorn:
+                description: |
+                  Longhorn V2 class names published by longhorn-stack. Used when
+                  `storageBackend` is `longhorn`. Defaults match longhorn-stack.
+                type: object
+                properties:
+                  storageClassName:
+                    description: V2 StorageClass for parent PSQLCluster volumes. Defaults to longhorn-v2.
+                    type: string
+                    default: longhorn-v2
+                  linkedCloneStorageClassName:
+                    description: V2 linked-clone StorageClass for PSQLBranch copy-on-write volumes. Defaults to longhorn-v2-linked-clone.
+                    type: string
+                    default: longhorn-v2-linked-clone
+                  snapshotClassName:
+                    description: VolumeSnapshotClass used to snapshot a parent PVC before a linked clone. Defaults to longhorn-snap.
+                    type: string
+                    default: longhorn-snap
               storageClass:
                 description: |
                   StorageClass that PSQLCluster and PSQLBranch default their PVCs to.
@@ -183,9 +222,10 @@ spec:
                 type: object
                 properties:
                   enabled:
-                    description: Compose the StorageClass. Defaults to true.
+                    description: |
+                      Compose the StorageClass. When omitted, defaults to true
+                      for the EBS backend and false for `storageBackend: longhorn`.
                     type: boolean
-                    default: true
                   name:
                     description: StorageClass name. Defaults to "psql" — PSQLCluster + PSQLBranch reference this name.
                     type: string
@@ -233,9 +273,10 @@ spec:
                 type: object
                 properties:
                   enabled:
-                    description: Compose the VolumeSnapshotClass. Defaults to true.
+                    description: |
+                      Compose the VolumeSnapshotClass. When omitted, defaults to
+                      true for the EBS backend and false for `storageBackend: longhorn`.
                     type: boolean
-                    default: true
                   name:
                     description: VolumeSnapshotClass name. Defaults to "psql" — PSQLBranch references this name.
                     type: string
@@ -266,5 +307,17 @@ spec:
               ready:
                 description: Overall readiness — true once every enabled component is Ready (CNPG, Atlas, the scale-to-zero plugin if `scaleToZeroPlugin.enabled`, the StorageClass if `storageClass.enabled`, and the VolumeSnapshotClass if `snapshotClass.enabled`). Disabled components are treated as Ready.
                 type: boolean
+              storageBackend:
+                description: Effective storage backend (`ebs` or `longhorn`).
+                type: string
+              storageClassName:
+                description: StorageClass PSQLCluster volumes should use for this backend.
+                type: string
+              linkedCloneStorageClassName:
+                description: Linked-clone StorageClass PSQLBranch uses for Longhorn copy-on-write forks. Empty on the EBS backend.
+                type: string
+              snapshotClassName:
+                description: VolumeSnapshotClass PSQLBranch uses when forking a parent PVC.
+                type: string
         required:
         - spec

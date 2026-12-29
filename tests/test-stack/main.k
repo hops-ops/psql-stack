@@ -503,6 +503,43 @@ _items = [
         }
     }
 
+    # Longhorn backend consumes longhorn-stack classes and does not compose
+    # the default EBS `psql` StorageClass / VolumeSnapshotClass.
+    metav1alpha1.CompositionTest {
+        metadata.name = "longhorn-backend-skips-ebs-classes"
+        spec = {
+            compositionPath = "apis/psqlstacks/composition.yaml"
+            xrdPath = "apis/psqlstacks/definition.yaml"
+            timeoutSeconds = 60
+            validate = False
+            xr = stacksv1alpha1.PSQLStack {
+                metadata.name = "psql-lh"
+                spec = {
+                    clusterName = "my-cluster"
+                    storageBackend = "longhorn"
+                }
+            }
+            assertResources = [
+                {
+                    apiVersion = "helm.m.crossplane.io/v1beta1"
+                    kind = "Release"
+                    metadata.name = "cloudnative-pg"
+                }
+                {
+                    apiVersion = "hops.ops.com.ai/v1alpha1"
+                    kind = "PSQLStack"
+                    metadata.name = "psql-lh"
+                    status = {
+                        storageBackend = "longhorn"
+                        storageClassName = "longhorn-v2"
+                        linkedCloneStorageClassName = "longhorn-v2-linked-clone"
+                        snapshotClassName = "longhorn-snap"
+                    }
+                }
+            ]
+        }
+    }
+
     # ==========================================================================
     # Test 13: storageClass.enabled=false suppresses the SC composition.
     # Use case: cluster already ships a suitable default SC; opt out of the

@@ -538,6 +538,80 @@ _items = [
         }
     }
 
+    # A non-V2 Longhorn class keeps the existing placement and snapshot class.
+    metav1alpha1.CompositionTest {
+        metadata.name = "longhorn-v1-class-keeps-default-placement"
+        spec = {
+            compositionPath = "apis/psqlclusters/composition.yaml"
+            xrdPath = "apis/psqlclusters/definition.yaml"
+            timeoutSeconds = 60
+            validate = False
+            xr = stacksv1alpha1.PSQLCluster {
+                metadata = {name = "lh-v1", namespace = "default"}
+                spec = {
+                    clusterName = "my-cluster"
+                    storage = {size = "10Gi", class = "longhorn"}
+                }
+            }
+            assertResources = [
+                {
+                    apiVersion = "kubernetes.m.crossplane.io/v1alpha1"
+                    kind = "Object"
+                    metadata.name = "lh-v1-cnpg-cluster"
+                    spec.forProvider.manifest = {
+                        metadata.labels = {
+                            "hops.ops.com.ai/snapshot-class" = "psql"
+                        }
+                        spec.storage.storageClass = "longhorn"
+                    }
+                }
+            ]
+        }
+    }
+
+    # Longhorn V2 parent volumes schedule onto NVMe storage nodes and label
+    # longhorn-snap as the branching snapshot class.
+    metav1alpha1.CompositionTest {
+        metadata.name = "longhorn-storage-schedules-on-nvme-nodes"
+        spec = {
+            compositionPath = "apis/psqlclusters/composition.yaml"
+            xrdPath = "apis/psqlclusters/definition.yaml"
+            timeoutSeconds = 60
+            validate = False
+            xr = stacksv1alpha1.PSQLCluster {
+                metadata = {name = "lh-app", namespace = "default"}
+                spec = {
+                    clusterName = "my-cluster"
+                    storage = {size = "10Gi", class = "longhorn-v2"}
+                }
+            }
+            assertResources = [
+                {
+                    apiVersion = "kubernetes.m.crossplane.io/v1alpha1"
+                    kind = "Object"
+                    metadata.name = "lh-app-cnpg-cluster"
+                    spec.forProvider.manifest = {
+                        metadata.labels = {
+                            "hops.ops.com.ai/snapshot-class" = "longhorn-snap"
+                        }
+                        spec = {
+                            storage.storageClass = "longhorn-v2"
+                            affinity = {
+                                nodeSelector = {"hops.ops.com.ai/storage" = "nvme"}
+                                tolerations = [{
+                                    key = "hops.ops.com.ai/storage"
+                                    operator = "Equal"
+                                    value = "nvme"
+                                    effect = "NoSchedule"
+                                }]
+                            }
+                        }
+                    }
+                }
+            ]
+        }
+    }
+
     # ==========================================================================
     # monitoring.enabled=false propagates to the Cluster CR. Default is true
     # (covered by Test 1's monitoring.enablePodMonitor = True assertion); this

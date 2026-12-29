@@ -15,6 +15,7 @@ on:
       - "upbound.yaml"
 
 permissions:
+  actions: read
   packages: write
   contents: write
   issues: write
@@ -34,7 +35,10 @@ jobs:
           { "example": "examples/psqlstacks/backups.yaml", "api_path": "apis/psqlstacks" },
           { "example": "examples/psqlclusters/backups.yaml", "api_path": "apis/psqlclusters" },
           { "example": "examples/psqlclusters/restore.yaml", "api_path": "apis/psqlclusters" },
-          { "example": "examples/psqlbranches/same-namespace.yaml", "api_path": "apis/psqlbranches" }
+          { "example": "examples/psqlbranches/same-namespace.yaml", "api_path": "apis/psqlbranches" },
+          { "example": "examples/psqlstacks/longhorn.yaml", "api_path": "apis/psqlstacks" },
+          { "example": "examples/psqlclusters/longhorn.yaml", "api_path": "apis/psqlclusters" },
+          { "example": "examples/psqlbranches/longhorn-cow.yaml", "api_path": "apis/psqlbranches" }
         ]
       error_on_missing_schemas: true
 
@@ -47,6 +51,7 @@ jobs:
   e2e:
     uses: hops-ops/workflows-crossplane/.github/workflows/e2e.yaml@v3.2.0
     with:
+      pattern: tests/e2etest-psql
       aws: true
       aws-use-oidc: true
       aws-account-id: "034489662075"
@@ -55,9 +60,9 @@ jobs:
       write-env-files: true
       env-vars: |
         {
-          "ADMIN_ROLE_ARN": "${{ vars.ADMIN_ROLE_ARN }}",
-          "PRIVATE_SUBNET_ID_A": "${{ vars.PRIVATE_SUBNET_ID_A }}",
-          "PRIVATE_SUBNET_ID_B": "${{ vars.PRIVATE_SUBNET_ID_B }}"
+          "ADMIN_ROLE_ARN": "${{ vars.ADMIN_ROLE_ARN || 'arn:aws:iam::034489662075:role/aws-reserved/sso.amazonaws.com/us-east-2/AWSReservedSSO_AdminAccess_e8d960044a7864f6' }}",
+          "PRIVATE_SUBNET_ID_A": "${{ vars.PRIVATE_SUBNET_ID_A || 'subnet-0ba2f584c25e9435d' }}",
+          "PRIVATE_SUBNET_ID_B": "${{ vars.PRIVATE_SUBNET_ID_B || 'subnet-02e4d512f8859e684' }}"
         }
       debug-resource-types: |
         [
@@ -76,7 +81,11 @@ jobs:
         ]
       timeout-minutes: 90
       cleanup-timeout-minutes: 30
-      delete-extra-resources-timeout-minutes: 30
+      delete-extra-resources-timeout-minutes: 60
+
+  cow-e2e:
+    uses: ./.github/workflows/cow-e2e.yaml
+    secrets: inherit
 
   version-and-tag:
     name: Version and Tag
@@ -84,6 +93,7 @@ jobs:
       - validate
       - test
       - e2e
+      - cow-e2e
       - backup-recovery
     uses: unbounded-tech/workflow-vnext-tag/.github/workflows/workflow.yaml@v1.22.4
     secrets:

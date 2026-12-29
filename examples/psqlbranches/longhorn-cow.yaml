@@ -1,0 +1,17 @@
+# Copy-on-write branch of a Longhorn V2 parent. mode: auto selects
+# linked-clone when the source PVC is longhorn-v2.
+apiVersion: hops.ops.com.ai/v1alpha1
+kind: PSQLBranch
+metadata:
+  name: pr-142
+  namespace: default
+spec:
+  clusterName: my-cluster
+  mode: auto
+  source:
+    name: my-app
+    snapshotClassName: longhorn-snap
+    storage:
+      size: 10Gi
+  scaleToZero:
+    enabled: false

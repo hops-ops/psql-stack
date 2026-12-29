@@ -15,10 +15,14 @@ spec:
     schema:
       openAPIV3Schema:
         description: |
-          PSQLBranch is an ephemeral CoW fork of a PSQLCluster, designed for
+          PSQLBranch is an ephemeral fork of a PSQLCluster, designed for
           preview environments (one branch per PR) and short-lived data
-          branches. Composes a CSI VolumeSnapshot of the source's PVC plus a
-          new CNPG Cluster bootstrapped via `bootstrap.recovery.volumeSnapshots`.
+          branches. The default path composes a CSI VolumeSnapshot of the
+          source PVC plus a new CNPG Cluster bootstrapped via
+          `bootstrap.recovery.volumeSnapshots`. When the source volume is
+          Longhorn V2, the branch instead restores that snapshot through the
+          `longhorn-v2-linked-clone` StorageClass so the new volume is a
+          zero-copy copy-on-write linked clone.
 
           Cross-namespace forks are supported (preview-pr-N namespace forking a
           source in team-app namespace) by observing the source snapshot's CSI
@@ -91,7 +95,7 @@ spec:
                     type: string
                     default: ""
                   snapshotClassName:
-                    description: VolumeSnapshotClass to use for the snapshot. Defaults to "psql" (composed by psql-stack).
+                    description: VolumeSnapshotClass to use for the snapshot. Defaults to "psql" (composed by psql-stack). When the source PVC is Longhorn V2 and this is left at the default, the branch uses `longhorn-snap`.
                     type: string
                     default: psql
                   storage:
@@ -111,6 +115,27 @@ spec:
                         default: ""
                 required:
                 - name
+
+              mode:
+                description: |
+                  Branching mode. `auto` (default) selects Longhorn V2
+                  linked-clone copy-on-write when the source PVC StorageClass
+                  is Longhorn V2, and snapshot restore otherwise. `snapshot`
+                  forces the CSI snapshot restore path. `linkedClone` requires
+                  a Longhorn V2 source volume and fails closed otherwise.
+                type: string
+                enum:
+                - auto
+                - snapshot
+                - linkedClone
+                default: auto
+              linkedCloneStorageClass:
+                description: |
+                  StorageClass used to restore the branch volume as a Longhorn
+                  V2 linked clone. Defaults to `longhorn-v2-linked-clone`.
+                  Ignored in snapshot mode.
+                type: string
+                default: longhorn-v2-linked-clone
 
               branch:
                 description: Branch cluster sizing.
@@ -134,9 +159,12 @@ spec:
                         type: string
                         default: ""
                       class:
-                        description: Branch StorageClass. Defaults to "psql" — the StorageClass composed by PSQLStack. Override only when forking onto a different driver than the source.
+                        description: |
+                          Branch StorageClass. When omitted, defaults to `psql`,
+                          or to the linked-clone class when the branch is a
+                          Longhorn V2 copy-on-write fork. Override only when
+                          forking onto a different driver than the source.
                         type: string
-                        default: psql
 
               app:
                 description: |
@@ -171,6 +199,22 @@ spec:
                     description: Existing branch-local kubernetes.io/basic-auth Secret. Empty lets CloudNativePG generate `<branch-name>-superuser` when enabled.
                     type: string
                     default: ""
+
+              scheduling:
+                description: |
+                  Pod scheduling for the branch CNPG Cluster. `storageNvme: auto`
+                  adds the NVMe storage taint toleration when the branch volume
+                  uses a Longhorn StorageClass.
+                type: object
+                properties:
+                  storageNvme:
+                    description: Schedule branch Postgres pods onto NVMe storage nodes. Defaults to auto.
+                    type: string
+                    enum:
+                    - auto
+                    - "true"
+                    - "false"
+                    default: auto
 
               postgresql:
                 description: |
@@ -244,7 +288,16 @@ spec:
                 description: Current branch CNPG Cluster `.status.phase`.
                 type: string
               bootstrapMethod:
-                description: Bootstrap method actually used. v0 always "volumeSnapshot".
+                description: Bootstrap method actually used. `volumeSnapshot` for CSI snapshot restore, `linkedClone` for Longhorn V2 copy-on-write.
+                type: string
+              mode:
+                description: Effective branching mode after auto-selection (`snapshot` or `linkedClone`).
+                type: string
+              sourceStorageClass:
+                description: Observed StorageClass of the source PVC.
+                type: string
+              cloneStorageClass:
+                description: StorageClass used for the branch PVC. Equals the linked-clone class in copy-on-write mode.
                 type: string
               sourceSnapshotContent:
                 description: Name of the cluster-scoped VolumeSnapshotContent backing this branch (for cross-ns bridging visibility).

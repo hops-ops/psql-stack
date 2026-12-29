@@ -1,0 +1,11 @@
+# Longhorn V2 backend: consume classes published by longhorn-stack and
+# enable copy-on-write PSQLBranch forks. Requires volume-snapshot-stack
+# and longhorn-stack on the same target cluster.
+apiVersion: hops.ops.com.ai/v1alpha1
+kind: PSQLStack
+metadata:
+  name: psql
+  namespace: default
+spec:
+  clusterName: my-cluster
+  storageBackend: longhorn

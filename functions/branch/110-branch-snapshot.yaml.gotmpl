@@ -11,11 +11,14 @@
 
 {{- $source := $state.source }}
 {{- $sourceContent := $state.observed.sourceSnapshotContent }}
+{{- $observedNow := $.observed.resources | default dict }}
 {{- $render := and
-  $state.observed.sourceCluster.ready
+  (or $state.observed.sourceCluster.ready (hasKey $observedNow "branch-snapshot"))
+  (or $state.storageObserved (hasKey $observedNow "branch-snapshot") (hasKey $observedNow "source-snapshot"))
   (or
     (not $state.crossNamespace)
     (and (ne $sourceContent.handle "") (ne $sourceContent.driver ""))
+    (hasKey $observedNow "branch-snapshot")
   )
 }}
 {{- if $render }}

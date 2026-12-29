@@ -42,6 +42,104 @@
 {{- end }}
 {{- $sourceClusterReady := and $sourceClusterObjectReady (eq $sourceClusterPhase "Cluster in healthy state") }}
 
+# Source PVC + StorageClass — used to auto-select Longhorn V2 linked-clone
+# CoW and to inherit PVC size when the XR omitted source.storage.size.
+{{- $sourcePvcEntry := get $observed "source-pvc" | default dict }}
+{{- $sourcePvcResource := $sourcePvcEntry.resource | default dict }}
+{{- $sourcePvcAtProvider := (($sourcePvcResource.status | default dict).atProvider | default dict) }}
+{{- $sourcePvcManifest := $sourcePvcAtProvider.manifest | default dict }}
+{{- $sourcePvcSpec := $sourcePvcManifest.spec | default dict }}
+{{- $sourcePvcClass := $sourcePvcSpec.storageClassName | default $sourcePvcSpec.storageClass | default "" }}
+{{- $sourcePvcSize := (($sourcePvcSpec.resources | default dict).requests | default dict).storage | default "" }}
+{{- $sourcePvcObjectReady := false }}
+{{- range (($sourcePvcResource.status | default dict).conditions | default list) }}
+  {{- if and (eq .type "Ready") (eq .status "True") }}
+    {{- $sourcePvcObjectReady = true }}
+  {{- end }}
+{{- end }}
+{{- $sourcePvcPhase := (($sourcePvcManifest.status | default dict).phase | default "") }}
+{{- $sourcePvcReady := and (ne $sourcePvcClass "") (or $sourcePvcObjectReady (eq $sourcePvcPhase "Bound")) }}
+
+{{- $sourceScEntry := get $observed "source-storageclass" | default dict }}
+{{- $sourceScResource := $sourceScEntry.resource | default dict }}
+{{- $sourceScAtProvider := (($sourceScResource.status | default dict).atProvider | default dict) }}
+{{- $sourceScManifest := $sourceScAtProvider.manifest | default dict }}
+{{- $sourceScProvisioner := $sourceScManifest.provisioner | default "" }}
+{{- $sourceScParams := $sourceScManifest.parameters | default dict }}
+{{- $sourceScDataEngine := $sourceScParams.dataEngine | default "" }}
+{{- $sourceScObjectReady := false }}
+{{- range (($sourceScResource.status | default dict).conditions | default list) }}
+  {{- if and (eq .type "Ready") (eq .status "True") }}
+    {{- $sourceScObjectReady = true }}
+  {{- end }}
+{{- end }}
+{{- $sourceScReady := ne $sourceScProvisioner "" }}
+
+{{- $longhornV2 := and (eq $sourceScProvisioner "driver.longhorn.io") (eq $sourceScDataEngine "v2") }}
+{{- $effectiveMode := "snapshot" }}
+{{- if eq $state.mode "linkedClone" }}
+  {{- $effectiveMode = "linkedClone" }}
+{{- else if eq $state.mode "snapshot" }}
+  {{- $effectiveMode = "snapshot" }}
+{{- else if $longhornV2 }}
+  {{- $effectiveMode = "linkedClone" }}
+{{- end }}
+
+{{- $storageObserved := false }}
+{{- if eq $state.mode "snapshot" }}
+  {{- $storageObserved = true }}
+{{- else if and $sourcePvcReady $sourceScReady }}
+  {{- $storageObserved = true }}
+{{- end }}
+{{- if and (eq $state.mode "linkedClone") $storageObserved (not $longhornV2) }}
+  {{- fail "spec.mode=linkedClone requires a Longhorn V2 source StorageClass (driver.longhorn.io, dataEngine=v2)" }}
+{{- end }}
+
+{{- if and $sourcePvcReady (not $state.source.storage.size) $sourcePvcSize }}
+  {{- $source := $state.source }}
+  {{- $storage := $source.storage }}
+  {{- $_ := set $storage "size" $sourcePvcSize }}
+  {{- $_ := set $source "storage" $storage }}
+  {{- $state = set $state "source" $source }}
+{{- end }}
+
+{{- $sourceState := $state.source }}
+{{- if and $longhornV2 (eq $sourceState.snapshotClassName "psql") }}
+  {{- $_ := set $sourceState "snapshotClassName" "longhorn-snap" }}
+  {{- $state = set $state "source" $sourceState }}
+{{- end }}
+
+{{- $cloneStorageClass := $state.branch.storage.class }}
+{{- if eq $cloneStorageClass "" }}
+  {{- $cloneStorageClass = "psql" }}
+{{- end }}
+{{- if eq $effectiveMode "linkedClone" }}
+  {{- /* Treat the historical default class "psql" as unset so linked-clone
+         mode restores onto longhorn-v2-linked-clone. An explicit non-psql
+         class remains an override. */}}
+  {{- if or (not $state.branch.storage.classExplicit) (eq $state.branch.storage.class "psql") (eq $state.branch.storage.class "") }}
+    {{- $cloneStorageClass = $state.linkedCloneStorageClass }}
+  {{- end }}
+{{- end }}
+{{- $branchState := $state.branch }}
+{{- $branchStorage := $branchState.storage }}
+{{- $_ := set $branchStorage "class" $cloneStorageClass }}
+{{- $_ := set $branchState "storage" $branchStorage }}
+{{- $state = set $state "branch" $branchState }}
+
+{{- $scheduleOnStorageNvme := false }}
+{{- if eq $state.storageNvme "true" }}
+  {{- $scheduleOnStorageNvme = true }}
+{{- else if and (eq $state.storageNvme "auto") (or $longhornV2 (eq $effectiveMode "linkedClone")) }}
+  {{- $scheduleOnStorageNvme = true }}
+{{- end }}
+
+{{- $state = set $state "effectiveMode" $effectiveMode }}
+{{- $state = set $state "sourceStorageClass" $sourcePvcClass }}
+{{- $state = set $state "cloneStorageClass" $cloneStorageClass }}
+{{- $state = set $state "storageObserved" $storageObserved }}
+{{- $state = set $state "scheduleOnStorageNvme" $scheduleOnStorageNvme }}
+
 # Latch the recovery image into XR status. An explicit version always wins.
 # Otherwise retain the image already admitted for this branch, recover it from
 # an existing branch Cluster for upgrade compatibility, and consult the live
@@ -183,6 +281,17 @@
     "phase" $sourceClusterPhase
     "imageName" $sourceClusterImageName
   )
+  "sourcePvc" (dict
+    "ready" $sourcePvcReady
+    "storageClassName" $sourcePvcClass
+    "size" $sourcePvcSize
+  )
+  "sourceStorageClass" (dict
+    "ready" $sourceScReady
+    "provisioner" $sourceScProvisioner
+    "dataEngine" $sourceScDataEngine
+    "longhornV2" $longhornV2
+  )
   "sourceSnapshot" (dict
     "ready" $sourceReady
     "content" $sourceContent
@@ -224,7 +333,10 @@
 {{- $state = set $state "status" (dict
   "ready" $ready
   "bootstrapPhase" $clusterPhase
-  "bootstrapMethod" "volumeSnapshot"
+  "bootstrapMethod" (ternary "linkedClone" "volumeSnapshot" (eq $effectiveMode "linkedClone"))
+  "mode" $effectiveMode
+  "sourceStorageClass" $sourcePvcClass
+  "cloneStorageClass" $cloneStorageClass
   "sourceSnapshotContent" $snapContent
   "recoveryImageName" $recoveryImageName
 ) }}

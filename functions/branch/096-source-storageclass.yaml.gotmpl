@@ -1,0 +1,38 @@
+# code: language=yaml
+#
+# Observe the source PVC's StorageClass to detect Longhorn V2 (`dataEngine:
+# v2`). Linked-clone CoW is only valid on that data engine.
+#
+
+{{- $observed := $.observed.resources | default dict }}
+{{- $scName := $state.observed.sourcePvc.storageClassName | default "" }}
+{{- if and (not $scName) (hasKey $observed "source-storageclass") }}
+  {{- $scRes := ((get $observed "source-storageclass").resource | default dict) }}
+  {{- $scManifest := ((($scRes.status | default dict).atProvider | default dict).manifest | default dict) }}
+  {{- $scName = (($scManifest.metadata | default dict).name | default "") }}
+{{- end }}
+{{- if $scName }}
+---
+apiVersion: kubernetes.m.crossplane.io/v1alpha1
+kind: Object
+metadata:
+  name: {{ $state.name }}-source-storageclass
+  annotations:
+    {{ setResourceNameAnnotation "source-storageclass" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  managementPolicies:
+    - Observe
+  readiness:
+    policy: DeriveFromCelQuery
+    celQuery: has(object.provisioner) && object.provisioner != ""
+  forProvider:
+    manifest:
+      apiVersion: storage.k8s.io/v1
+      kind: StorageClass
+      metadata:
+        name: {{ $scName }}
+  providerConfigRef:
+    name: {{ $state.kubernetesProviderConfigRef.name }}
+    kind: {{ $state.kubernetesProviderConfigRef.kind }}
+{{- end }}

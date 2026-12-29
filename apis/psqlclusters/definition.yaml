@@ -88,11 +88,28 @@ spec:
                     description: PVC size, e.g. "10Gi". Required.
                     type: string
                   class:
-                    description: StorageClass name. Defaults to "psql" — the StorageClass composed by PSQLStack. Override only to opt out of the stack's paired SC + VSC (e.g. for a different driver on the same cluster).
+                    description: StorageClass name. Defaults to "psql" — the StorageClass composed by PSQLStack. Override only to opt out of the stack's paired SC + VSC (e.g. for a different driver on the same cluster). For Longhorn V2 copy-on-write branching, set this to `longhorn-v2`.
                     type: string
                     default: psql
                 required:
                 - size
+              scheduling:
+                description: |
+                  Pod scheduling for the composed CNPG Cluster. Longhorn V2
+                  volumes live on Karpenter nodes tainted
+                  `hops.ops.com.ai/storage=nvme:NoSchedule`. `storageNvme: auto`
+                  adds that toleration and node selector when `storage.class`
+                  is `longhorn-v2` or `longhorn-v2-linked-clone`.
+                type: object
+                properties:
+                  storageNvme:
+                    description: Schedule Postgres pods onto NVMe storage nodes. Defaults to auto.
+                    type: string
+                    enum:
+                    - auto
+                    - "true"
+                    - "false"
+                    default: auto
 
               # ============================================================
               # Postgres
@@ -254,9 +271,12 @@ spec:
                     type: boolean
                     default: true
                   snapshotClassName:
-                    description: VolumeSnapshotClass name composed by psql-stack (default "psql"). PSQLBranch references this name to fork the cluster's PVC.
+                    description: |
+                      VolumeSnapshotClass name used to fork this cluster's PVC.
+                      When omitted, defaults to `psql`, or to `longhorn-snap`
+                      when `storage.class` is a Longhorn V2 class. An explicit
+                      value is preserved.
                     type: string
-                    default: psql
 
               monitoring:
                 description: Add Prometheus scrape configuration. CNPG operator handles the actual PodMonitor creation when `monitoring.enablePodMonitor` is set on the Cluster CR.

@@ -164,11 +164,42 @@ fi
 
 echo "=== delete branch and confirm clone cleanup ==="
 kubectl delete psqlbranch "${BRANCH}" --wait=true --timeout=20m
-if k get pvc "${BRANCH_PVC}" >/dev/null 2>&1; then
-  echo "branch PVC still present after PSQLBranch delete" >&2
+
+# Crossplane finishes deleting the PSQLBranch XR before CNPG and Longhorn
+# finish reclaiming the clone PVC and volume. Poll until both are gone.
+wait_gone() {
+  local desc="$1"
+  shift
+  local deadline=$((SECONDS + 600))
+  while (( SECONDS < deadline )); do
+    if ! "$@" >/dev/null 2>&1; then
+      echo "${desc} deleted"
+      return 0
+    fi
+    sleep 5
+  done
+  echo "${desc} still present after PSQLBranch delete" >&2
+  return 1
+}
+
+if ! wait_gone "branch PVC ${BRANCH_PVC}" k get pvc "${BRANCH_PVC}"; then
+  k get pvc || true
+  k get volumes.longhorn.io -n longhorn-system || true
+  exit 1
+fi
+if [[ -n "${PV_NAME}" ]] && ! wait_gone "Longhorn volume ${PV_NAME}" k get volumes.longhorn.io -n longhorn-system "${PV_NAME}"; then
+  k get volumes.longhorn.io -n longhorn-system || true
+  exit 1
+fi
+
+PARENT_PVC="${PARENT}-1"
+PARENT_PVC_PHASE="$(k get pvc "${PARENT_PVC}" -o jsonpath='{.status.phase}')"
+if [[ "${PARENT_PVC_PHASE}" != "Bound" ]]; then
+  echo "parent PVC ${PARENT_PVC} is not Bound after branch delete (phase=${PARENT_PVC_PHASE})" >&2
   k get pvc || true
   exit 1
 fi
+
 PARENT_AFTER="$(psql_exec "${PARENT}" "SELECT origin FROM cow_probe WHERE id = 'parent-seed';")"
 if [[ "${PARENT_AFTER}" != "parent" ]]; then
   echo "parent data changed after branch delete" >&2

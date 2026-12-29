@@ -20,7 +20,8 @@ spec:
   managementPolicies:
     - Observe
   readiness:
-    policy: DeriveFromObject
+    policy: DeriveFromCelQuery
+    celQuery: has(object.status) && has(object.status.phase) && object.status.phase == "Bound"
   forProvider:
     manifest:
       apiVersion: v1

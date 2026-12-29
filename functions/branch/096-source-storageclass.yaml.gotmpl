@@ -24,7 +24,8 @@ spec:
   managementPolicies:
     - Observe
   readiness:
-    policy: DeriveFromObject
+    policy: DeriveFromCelQuery
+    celQuery: has(object.provisioner) && object.provisioner != ""
   forProvider:
     manifest:
       apiVersion: storage.k8s.io/v1

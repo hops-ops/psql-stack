@@ -82,7 +82,13 @@ spec:
     enabled: false
 EOF
 
-wait_xr psqlbranches.hops.ops.com.ai "${BRANCH}" 30m
+if ! wait_xr psqlbranches.hops.ops.com.ai "${BRANCH}" 30m; then
+  echo "branch did not become Ready" >&2
+  kubectl get psqlbranch "${BRANCH}" -o yaml || true
+  kubectl get objects.kubernetes.m.crossplane.io -o wide || true
+  kubectl describe psqlbranch "${BRANCH}" || true
+  exit 1
+fi
 
 MODE="$(kubectl get psqlbranch "${BRANCH}" -o jsonpath='{.status.mode}')"
 BOOTSTRAP="$(kubectl get psqlbranch "${BRANCH}" -o jsonpath='{.status.bootstrapMethod}')"

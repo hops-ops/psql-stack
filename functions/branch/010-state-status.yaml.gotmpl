@@ -57,7 +57,8 @@
     {{- $sourcePvcObjectReady = true }}
   {{- end }}
 {{- end }}
-{{- $sourcePvcReady := and $sourcePvcObjectReady (ne $sourcePvcClass "") }}
+{{- $sourcePvcPhase := (($sourcePvcManifest.status | default dict).phase | default "") }}
+{{- $sourcePvcReady := and (ne $sourcePvcClass "") (or $sourcePvcObjectReady (eq $sourcePvcPhase "Bound")) }}
 
 {{- $sourceScEntry := get $observed "source-storageclass" | default dict }}
 {{- $sourceScResource := $sourceScEntry.resource | default dict }}
@@ -72,7 +73,7 @@
     {{- $sourceScObjectReady = true }}
   {{- end }}
 {{- end }}
-{{- $sourceScReady := and $sourceScObjectReady (ne $sourceScProvisioner "") }}
+{{- $sourceScReady := ne $sourceScProvisioner "" }}
 
 {{- $longhornV2 := and (eq $sourceScProvisioner "driver.longhorn.io") (eq $sourceScDataEngine "v2") }}
 {{- $effectiveMode := "snapshot" }}

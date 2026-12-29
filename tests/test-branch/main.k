@@ -1387,6 +1387,7 @@ _cow_items = [
                 metadata.name = "br-observe-pvc-source-pvc"
                 spec = {
                     managementPolicies = ["Observe"]
+                    readiness.policy = "DeriveFromCelQuery"
                     forProvider.manifest = {
                         apiVersion = "v1"
                         kind = "PersistentVolumeClaim"

@@ -50,6 +50,11 @@ list_managed() {
     echo "failed to list managed resources: ${output}" >&2
     return 1
   fi
+  # kubectl prints this when the list is empty. Treat it as no remaining resources.
+  if [[ -z "${output}" || "${output}" == "No resources found" || "${output}" == No\ resources\ found* ]]; then
+    echo ""
+    return 0
+  fi
   printf '%s\n' "${output}"
 }
 

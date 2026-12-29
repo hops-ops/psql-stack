@@ -166,7 +166,52 @@ _ready_source_cluster = lambda namespace, name {
             status.phase = "Cluster in healthy state"
         }
     }
+  }
 }
+
+_ready_source_pvc = lambda namespace, name, storage_class = "psql", size = "10Gi" {
+  {
+    apiVersion = "kubernetes.m.crossplane.io/v1alpha1"
+    kind = "Object"
+    metadata = {
+        name = name
+        namespace = namespace
+        annotations = {
+            "crossplane.io/composition-resource-name" = "source-pvc"
+            "gotemplating.fn.crossplane.io/composition-resource-name" = "source-pvc"
+        }
+    }
+    status = {
+        conditions = [{type = "Ready", status = "True"}]
+        atProvider.manifest.spec = {
+            storageClassName = storage_class
+            resources.requests.storage = size
+        }
+    }
+  }
+}
+
+_ready_source_storageclass = lambda namespace, name, provisioner = "ebs.csi.eks.amazonaws.com", data_engine = "" {
+  {
+    apiVersion = "kubernetes.m.crossplane.io/v1alpha1"
+    kind = "Object"
+    metadata = {
+        name = name
+        namespace = namespace
+        annotations = {
+            "crossplane.io/composition-resource-name" = "source-storageclass"
+            "gotemplating.fn.crossplane.io/composition-resource-name" = "source-storageclass"
+        }
+    }
+    status = {
+        conditions = [{type = "Ready", status = "True"}]
+        atProvider.manifest = {
+            provisioner = provisioner
+            parameters = {dataEngine = data_engine} if data_engine else {}
+            metadata.name = "observed-storageclass"
+        }
+    }
+  }
 }
 
 _unready_object = lambda namespace, name, resource_name {
@@ -259,6 +304,8 @@ _items = [
             }
             observedResources = [
                 _ready_source_cluster("default", "br-same-source-cluster"),
+                _ready_source_pvc("default", "br-same-source-pvc"),
+                _ready_source_storageclass("default", "br-same-source-storageclass"),
                 _ready_branch_snapshot("default", "br-same-branch-snapshot"),
             ]
             assertResources = [
@@ -718,6 +765,8 @@ _items = [
             }
             observedResources = [
                 _ready_source_cluster("preview-pr-1", "br-x-source-cluster"),
+                _ready_source_pvc("preview-pr-1", "br-x-source-pvc"),
+                _ready_source_storageclass("preview-pr-1", "br-x-source-storageclass"),
             ]
             assertResources = [
                 {
@@ -764,6 +813,8 @@ _items = [
             }
             observedResources = [
                 _ready_source_cluster("other-team-preview", "br-x-source-cluster"),
+                _ready_source_pvc("other-team-preview", "br-x-source-pvc"),
+                _ready_source_storageclass("other-team-preview", "br-x-source-storageclass"),
             ]
             assertResources = [
                 {
@@ -1311,4 +1362,142 @@ _binding_items = [
     ]
 ]
 
-items = _items + _binding_items
+_cow_items = [
+    # Auto mode waits for the source PVC StorageClass before snapshotting.
+    metav1alpha1.CompositionTest {
+        metadata.name = "auto-mode-observes-source-pvc-before-snapshot"
+        spec = {
+            compositionPath = "apis/psqlbranches/composition.yaml"
+            xrdPath = "apis/psqlbranches/definition.yaml"
+            timeoutSeconds = 60
+            validate = False
+            xr = stacksv1alpha1.PSQLBranch {
+                metadata = {name = "br-observe-pvc", namespace = "default"}
+                spec = {
+                    clusterName = "my-cluster"
+                    source = {name = "src-app"}
+                }
+            }
+            observedResources = [
+                _ready_source_cluster("default", "br-observe-pvc-source-cluster"),
+            ]
+            assertResources = [{
+                apiVersion = "kubernetes.m.crossplane.io/v1alpha1"
+                kind = "Object"
+                metadata.name = "br-observe-pvc-source-pvc"
+                spec = {
+                    managementPolicies = ["Observe"]
+                    forProvider.manifest = {
+                        apiVersion = "v1"
+                        kind = "PersistentVolumeClaim"
+                        metadata = {name = "src-app-1", namespace = "default"}
+                    }
+                }
+            }]
+        }
+    }
+
+    # Longhorn V2 source volumes auto-select linked-clone CoW: snapshot with
+    # longhorn-snap, recover onto longhorn-v2-linked-clone, tolerate NVMe taint.
+    metav1alpha1.CompositionTest {
+        metadata.name = "longhorn-v2-auto-selects-linked-clone"
+        spec = {
+            compositionPath = "apis/psqlbranches/composition.yaml"
+            xrdPath = "apis/psqlbranches/definition.yaml"
+            timeoutSeconds = 60
+            validate = False
+            xr = stacksv1alpha1.PSQLBranch {
+                metadata = {name = "br-cow", namespace = "default"}
+                spec = {
+                    clusterName = "my-cluster"
+                    source = {name = "src-app"}
+                    scaleToZero.enabled = False
+                }
+            }
+            observedResources = [
+                _ready_source_cluster("default", "br-cow-source-cluster"),
+                _ready_source_pvc("default", "br-cow-source-pvc", "longhorn-v2", "8Gi"),
+                _ready_source_storageclass("default", "br-cow-source-storageclass", "driver.longhorn.io", "v2"),
+                _ready_branch_snapshot("default", "br-cow-branch-snapshot"),
+            ]
+            assertResources = [
+                {
+                    apiVersion = "kubernetes.m.crossplane.io/v1alpha1"
+                    kind = "Object"
+                    metadata.name = "br-cow-branch-snapshot"
+                    spec.forProvider.manifest.spec = {
+                        volumeSnapshotClassName = "longhorn-snap"
+                        source.persistentVolumeClaimName = "src-app-1"
+                    }
+                }
+                {
+                    apiVersion = "kubernetes.m.crossplane.io/v1alpha1"
+                    kind = "Object"
+                    metadata.name = "br-cow-cnpg-cluster"
+                    spec.forProvider.manifest.spec = {
+                        storage = {
+                            size = "8Gi"
+                            storageClass = "longhorn-v2-linked-clone"
+                        }
+                        affinity = {
+                            nodeSelector = {"hops.ops.com.ai/storage" = "nvme"}
+                            tolerations = [{
+                                key = "hops.ops.com.ai/storage"
+                                operator = "Equal"
+                                value = "nvme"
+                                effect = "NoSchedule"
+                            }]
+                        }
+                    }
+                }
+                {
+                    apiVersion = "hops.ops.com.ai/v1alpha1"
+                    kind = "PSQLBranch"
+                    metadata.name = "br-cow"
+                    status = {
+                        mode = "linkedClone"
+                        bootstrapMethod = "linkedClone"
+                        sourceStorageClass = "longhorn-v2"
+                        cloneStorageClass = "longhorn-v2-linked-clone"
+                    }
+                }
+            ]
+        }
+    }
+
+    # Explicit snapshot mode keeps CSI restore even when the source is Longhorn V2.
+    metav1alpha1.CompositionTest {
+        metadata.name = "explicit-snapshot-mode-skips-linked-clone"
+        spec = {
+            compositionPath = "apis/psqlbranches/composition.yaml"
+            xrdPath = "apis/psqlbranches/definition.yaml"
+            timeoutSeconds = 60
+            validate = False
+            xr = stacksv1alpha1.PSQLBranch {
+                metadata = {name = "br-snap", namespace = "default"}
+                spec = {
+                    clusterName = "my-cluster"
+                    mode = "snapshot"
+                    source = {name = "src-app", snapshotClassName = "longhorn-snap"}
+                    branch.storage = {size = "8Gi", class = "longhorn-v2"}
+                    scheduling.storageNvme = "true"
+                }
+            }
+            observedResources = [
+                _ready_source_cluster("default", "br-snap-source-cluster"),
+                _ready_branch_snapshot("default", "br-snap-branch-snapshot"),
+            ]
+            assertResources = [{
+                apiVersion = "kubernetes.m.crossplane.io/v1alpha1"
+                kind = "Object"
+                metadata.name = "br-snap-cnpg-cluster"
+                spec.forProvider.manifest.spec.storage = {
+                    size = "8Gi"
+                    storageClass = "longhorn-v2"
+                }
+            }]
+        }
+    }
+]
+
+items = _items + _binding_items + _cow_items

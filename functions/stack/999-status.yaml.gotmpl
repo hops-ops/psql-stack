@@ -7,5 +7,17 @@
 ---
 apiVersion: {{ $xr.apiVersion }}
 kind: {{ $xr.kind }}
+{{- $storageClassName := $state.storageClass.name }}
+{{- $snapshotClassName := $state.snapshotClass.name }}
+{{- $linkedCloneStorageClassName := "" }}
+{{- if eq $state.storageBackend "longhorn" }}
+  {{- $storageClassName = $state.longhorn.storageClassName }}
+  {{- $snapshotClassName = $state.longhorn.snapshotClassName }}
+  {{- $linkedCloneStorageClassName = $state.longhorn.linkedCloneStorageClassName }}
+{{- end }}
 status:
   ready: {{ $state.status.ready }}
+  storageBackend: {{ $state.storageBackend | quote }}
+  storageClassName: {{ $storageClassName | quote }}
+  linkedCloneStorageClassName: {{ $linkedCloneStorageClassName | quote }}
+  snapshotClassName: {{ $snapshotClassName | quote }}

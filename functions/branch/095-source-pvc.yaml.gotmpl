@@ -1,0 +1,34 @@
+# code: language=yaml
+#
+# Observe the source PVC so the branch can learn its StorageClass and size.
+# Auto mode uses the StorageClass to select Longhorn V2 linked-clone CoW
+# versus CSI snapshot restore. Observe-only: the source volume stays owned
+# by the parent PSQLCluster.
+#
+
+{{- $observed := $.observed.resources | default dict }}
+{{- if or $state.observed.sourceCluster.ready (hasKey $observed "source-pvc") }}
+---
+apiVersion: kubernetes.m.crossplane.io/v1alpha1
+kind: Object
+metadata:
+  name: {{ $state.name }}-source-pvc
+  annotations:
+    {{ setResourceNameAnnotation "source-pvc" }}
+  labels: {{ $state.labels | toJson }}
+spec:
+  managementPolicies:
+    - Observe
+  readiness:
+    policy: DeriveFromObject
+  forProvider:
+    manifest:
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata:
+        name: {{ $state.source.pvcName }}
+        namespace: {{ $state.source.namespace }}
+  providerConfigRef:
+    name: {{ $state.kubernetesProviderConfigRef.name }}
+    kind: {{ $state.kubernetesProviderConfigRef.kind }}
+{{- end }}

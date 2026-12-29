@@ -14,6 +14,9 @@ status:
   ready: {{ $state.status.ready }}
   bootstrapPhase: {{ $state.status.bootstrapPhase | quote }}
   bootstrapMethod: {{ $state.status.bootstrapMethod | quote }}
+  mode: {{ $state.status.mode | quote }}
+  sourceStorageClass: {{ $state.status.sourceStorageClass | quote }}
+  cloneStorageClass: {{ $state.status.cloneStorageClass | quote }}
   sourceSnapshotContent: {{ $state.status.sourceSnapshotContent | quote }}
   recoveryImageName: {{ $state.status.recoveryImageName | quote }}
 {{ if not $state.cnpg.overrideAllValues }}

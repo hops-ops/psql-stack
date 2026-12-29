@@ -1,0 +1,15 @@
+# Parent database on Longhorn V2. Pods tolerate the NVMe storage taint
+# automatically when storage.class is longhorn-v2.
+apiVersion: hops.ops.com.ai/v1alpha1
+kind: PSQLCluster
+metadata:
+  name: my-app
+  namespace: default
+spec:
+  clusterName: my-cluster
+  storage:
+    size: 10Gi
+    class: longhorn-v2
+  branching:
+    enabled: true
+    snapshotClassName: longhorn-snap

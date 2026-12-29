@@ -109,14 +109,24 @@ spec:
             "enabled" true
           )) }}
         {{- end }}
+        {{- $affinity := dict }}
         {{- if $state.ha.enabled }}
-          {{- $affinity := dict
-            "enablePodAntiAffinity" true
-            "podAntiAffinityType" "preferred"
-          }}
+          {{- $_ := set $affinity "enablePodAntiAffinity" true }}
+          {{- $_ := set $affinity "podAntiAffinityType" "preferred" }}
           {{- if $state.ha.topologySpreadByZone }}
             {{- $_ := set $affinity "topologyKey" "topology.kubernetes.io/zone" }}
           {{- end }}
+        {{- end }}
+        {{- if $state.scheduleOnStorageNvme }}
+          {{- $_ := set $affinity "nodeSelector" (dict "hops.ops.com.ai/storage" "nvme") }}
+          {{- $_ := set $affinity "tolerations" (list (dict
+            "key" "hops.ops.com.ai/storage"
+            "operator" "Equal"
+            "value" "nvme"
+            "effect" "NoSchedule"
+          )) }}
+        {{- end }}
+        {{- if $affinity }}
           {{- $_ := set $clusterSpec "affinity" $affinity }}
         {{- end }}
         {{- $mergedClusterSpec := mergeOverwrite $clusterSpec (deepCopy ($cnpg.values | default dict)) }}

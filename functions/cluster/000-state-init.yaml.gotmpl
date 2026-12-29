@@ -66,10 +66,20 @@
 # Storage
 # ==============================================================================
 {{- $storageSpec := $spec.storage }}
+{{- $storageClassName := $storageSpec.class | default "psql" }}
 {{- $storage := dict
   "size" $storageSpec.size
-  "class" ($storageSpec.class | default "psql")
+  "class" $storageClassName
 }}
+{{- $longhornStorage := or (eq $storageClassName "longhorn-v2") (contains "longhorn" $storageClassName) }}
+{{- $schedSpec := $spec.scheduling | default dict }}
+{{- $storageNvme := $schedSpec.storageNvme | default "auto" }}
+{{- $scheduleOnStorageNvme := false }}
+{{- if eq $storageNvme "true" }}
+  {{- $scheduleOnStorageNvme = true }}
+{{- else if and (eq $storageNvme "auto") $longhornStorage }}
+  {{- $scheduleOnStorageNvme = true }}
+{{- end }}
 
 # ==============================================================================
 # Postgres
@@ -151,9 +161,13 @@
 {{- if hasKey $branchSpec "enabled" }}
   {{- $branchEnabled = $branchSpec.enabled }}
 {{- end }}
+{{- $branchSnapshotClass := $branchSpec.snapshotClassName | default "psql" }}
+{{- if and $longhornStorage (eq $branchSnapshotClass "psql") }}
+  {{- $branchSnapshotClass = "longhorn-snap" }}
+{{- end }}
 {{- $branching := dict
   "enabled" $branchEnabled
-  "snapshotClassName" ($branchSpec.snapshotClassName | default "psql")
+  "snapshotClassName" $branchSnapshotClass
 }}
 
 {{- $monSpec := $spec.monitoring | default dict }}
@@ -184,6 +198,7 @@
   "kubernetesProviderConfigRef" $k8sProviderConfigRef
   "instances" $instances
   "storage" $storage
+  "scheduleOnStorageNvme" $scheduleOnStorageNvme
   "postgresql" $postgresql
   "app" $app
   "superuser" $superuser

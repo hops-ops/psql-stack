@@ -24,7 +24,12 @@
 #
 
 {{- $source := $state.source }}
-{{- if and $state.crossNamespace $state.observed.sourceCluster.ready }}
+{{- $observedNow := $.observed.resources | default dict }}
+{{- $canSnapshot := and
+  $state.observed.sourceCluster.ready
+  (or $state.storageObserved (hasKey $observedNow "source-snapshot") (hasKey $observedNow "branch-snapshot"))
+}}
+{{- if and $state.crossNamespace $canSnapshot }}
 {{- $sourceSnapName := printf "%s-%s-src" $state.namespace $state.name }}
 ---
 apiVersion: kubernetes.m.crossplane.io/v1alpha1

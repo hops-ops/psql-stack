@@ -9,7 +9,7 @@ This is the **platform layer** — it does not create any serving Postgres clust
 - **Paired StorageClass + VolumeSnapshotClass, both named `psql`.** Snapshots only work when the snapshotter driver matches the underlying StorageClass provisioner, so the stack composes both with the same CSI driver value. PSQLClusters and PSQLBranches default `spec.storage.class: psql` (XRD default), so consumer manifests don't have to know the driver. Default driver/provisioner is `ebs.csi.eks.amazonaws.com` (EKS Auto Mode); override `storageClass.provisioner` + `snapshotClass.driver` together for non-EKS targets (kind, self-managed Longhorn, etc.).
 - **No NodePool / node-prep.** Components run wherever the cluster's scheduler puts them. Auto Mode handles node provisioning end-to-end.
 
-If you need replicated CoW storage (true block-level branches with delta-only economics), that's a separate concern — see `aws-storage-stack` for self-managed nodes that can host Longhorn or similar. The default psql-stack stays on the AWS-blessed Auto Mode path.
+The default backend stays on EBS snapshot restore. For zero-copy copy-on-write branches, set `PSQLStack.spec.storageBackend: longhorn` on a Karpenter cluster that already runs [`longhorn-stack`](https://github.com/hops-ops/longhorn-stack). See [Longhorn copy-on-write branching](#longhorn-copy-on-write-branching).
 
 ## Components
 
@@ -28,6 +28,52 @@ If you need replicated CoW storage (true block-level branches with delta-only ec
 - **A working CSI driver** on the cluster matching `storageClass.provisioner`. EKS Auto Mode provides `ebs.csi.eks.amazonaws.com` automatically. For other targets, override `storageClass.provisioner` (and the matching `snapshotClass.driver`) to whatever the target cluster has — e.g. `hostpath.csi.k8s.io` for kind, `driver.longhorn.io` for self-managed Longhorn.
 - **VolumeSnapshot CRDs + snapshot-controller** (`snapshot.storage.k8s.io`). EKS Auto Mode ships the snapshot CRDs but **not** the cluster-wide snapshot-controller. Without one, the composed VolumeSnapshotClass is inert and PSQLBranch snapshots will never reach `ReadyToUse`. Install [`volume-snapshot-stack`](../volume-snapshot/) (also in this org) — it composes the upstream snapshot-controller via the piraeus-charts Helm chart and is the canonical CRD installer for the cluster.
 - **cert-manager** (only when `scaleToZeroPlugin.enabled` — the plugin uses cert-manager Issuer+Certificate for its gRPC TLS). Provided by [`aws-cert-stack`](../../aws/cert/).
+
+## Longhorn copy-on-write branching
+
+On EKS clusters built with [`aws-eks-cluster`](https://github.com/hops-ops/aws-eks-cluster), Longhorn V2 linked clones give preview branches delta-only storage. Parent volumes stay on `longhorn-v2`. A branch snapshots the parent PVC with `longhorn-snap`, then restores that snapshot through `longhorn-v2-linked-clone`, so the branch volume shares blocks with the snapshot and stores only its own writes.
+
+Prerequisites, in order:
+
+1. `aws-eks-cluster` with `karpenter.nodeClasses.storageNvme.enabled: true`, Karpenter `settings.featureGates.nodeOverlay: true`, and the AL2023 userData from longhorn-stack `docs/al2023-nvme-userdata.md`. Leave `instanceStorePolicy` unset.
+2. [`volume-snapshot-stack`](https://github.com/hops-ops/volume-snapshot-stack) before any VolumeSnapshot is created.
+3. [`longhorn-stack`](https://github.com/hops-ops/longhorn-stack) `v0.1.0`, which publishes `longhorn-v2`, `longhorn-v2-linked-clone`, and `longhorn-snap`.
+4. Postgres pods must tolerate `hops.ops.com.ai/storage=nvme:NoSchedule`. PSQLCluster and PSQLBranch add that toleration automatically when the volume class is Longhorn.
+
+```yaml
+apiVersion: hops.ops.com.ai/v1alpha1
+kind: PSQLStack
+metadata:
+  name: psql
+spec:
+  clusterName: my-cluster
+  storageBackend: longhorn
+---
+apiVersion: hops.ops.com.ai/v1alpha1
+kind: PSQLCluster
+metadata:
+  name: my-app
+spec:
+  clusterName: my-cluster
+  storage:
+    size: 10Gi
+    class: longhorn-v2
+---
+apiVersion: hops.ops.com.ai/v1alpha1
+kind: PSQLBranch
+metadata:
+  name: pr-142
+spec:
+  clusterName: my-cluster
+  mode: auto
+  source:
+    name: my-app
+    snapshotClassName: longhorn-snap
+    storage:
+      size: 10Gi
+```
+
+`PSQLBranch.spec.mode` defaults to `auto`: Longhorn V2 sources use linked-clone CoW, every other source keeps CSI snapshot restore. Set `mode: snapshot` to force restore, or `mode: linkedClone` to require CoW. Deleting the branch removes the clone PVC and leaves the parent volume untouched.
 
 ## Stages
 
@@ -161,6 +207,7 @@ spec:
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `clusterName` | string | _required_ | Target cluster name; default for `helmProviderConfigRef.name`, `kubernetesProviderConfigRef.name`, and label values |
+| `storageBackend` | enum | `ebs` | `ebs` composes the `psql` EBS classes. `longhorn` consumes longhorn-stack V2 classes and enables CoW branching |
 | `namespace` | string | `cnpg-system` | Shared namespace for CNPG, S2Z plugin, and Atlas |
 | `labels` | object | — | Custom labels merged with stack defaults |
 | `managementPolicies` | string[] | `["*"]` | Crossplane management policies |
@@ -195,6 +242,9 @@ spec:
 | `storageClass.volumeBindingMode` | enum | `WaitForFirstConsumer` | `Immediate` or `WaitForFirstConsumer` |
 | `storageClass.allowVolumeExpansion` | bool | `true` | Online PVC expansion (CNPG resizes via the same field on its `Cluster` CR) |
 | `storageClass.parameters` | object | `{type: gp3}` | Provisioner-specific parameters |
+| `longhorn.storageClassName` | string | `longhorn-v2` | Parent volume class when `storageBackend` is `longhorn` |
+| `longhorn.linkedCloneStorageClassName` | string | `longhorn-v2-linked-clone` | Branch CoW class when `storageBackend` is `longhorn` |
+| `longhorn.snapshotClassName` | string | `longhorn-snap` | Snapshot class when `storageBackend` is `longhorn` |
 | **Snapshot class** | | | |
 | `snapshotClass.enabled` | bool | `true` | Compose the VolumeSnapshotClass |
 | `snapshotClass.name` | string | `psql` | VolumeSnapshotClass name (PSQLBranch references this) |

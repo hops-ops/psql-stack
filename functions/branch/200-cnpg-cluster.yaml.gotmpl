@@ -134,6 +134,17 @@ spec:
           )) }}
         {{- end }}
         {{- $_ := set $clusterSpec "monitoring" (dict "enablePodMonitor" true) }}
+        {{- if $state.scheduleOnStorageNvme }}
+          {{- $_ := set $clusterSpec "affinity" (dict
+            "nodeSelector" (dict "hops.ops.com.ai/storage" "nvme")
+            "tolerations" (list (dict
+              "key" "hops.ops.com.ai/storage"
+              "operator" "Equal"
+              "value" "nvme"
+              "effect" "NoSchedule"
+            ))
+          ) }}
+        {{- end }}
         {{- $mergedClusterSpec := mergeOverwrite $clusterSpec ($cnpg.values | default dict) }}
         {{- toYaml $mergedClusterSpec | nindent 8 }}
       {{- end }}

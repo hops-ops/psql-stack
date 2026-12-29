@@ -31,7 +31,10 @@ EXAMPLES := \
     examples/psqlstacks/backups.yaml:: \
     examples/psqlclusters/backups.yaml:: \
     examples/psqlclusters/restore.yaml:: \
-    examples/psqlbranches/same-namespace.yaml::
+    examples/psqlbranches/same-namespace.yaml:: \
+    examples/psqlstacks/longhorn.yaml:: \
+    examples/psqlclusters/longhorn.yaml:: \
+    examples/psqlbranches/longhorn-cow.yaml::
 
 # Render all examples (parallel execution, output shown per-job when complete)
 render\:all:
@@ -123,7 +126,12 @@ test:
 	up test run $(RENDER_TESTS)
 
 e2e:
-	up test run $(E2E_TESTS) --e2e
+	up test run tests/e2etest-psql --e2e
+
+cow-e2e:
+	up test run tests/e2etest-cow --e2e --skip-control-plane-cleanup
+	bash tests/cow/verify.sh
+	bash tests/cow/cleanup.sh
 
 publish:
 	@if [ -z "$(tag)" ]; then echo "Error: tag is not set. Usage: make publish tag=<version>"; exit 1; fi

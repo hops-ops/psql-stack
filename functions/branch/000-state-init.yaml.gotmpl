@@ -69,13 +69,20 @@
 # Branch size — empty here is intentional. The cnpg-cluster template falls
 # back to source.storage.size when the branch size is unset; the previous
 # `default "10Gi"` was a footgun (sources >10Gi silently mis-sized).
+{{- $branchStorageClass := $branchStorageSpec.class | default "psql" }}
 {{- $branch := dict
   "instances" ($branchSpec.instances | default 1)
   "storage" (dict
     "size" ($branchStorageSpec.size | default "")
-    "class" ($branchStorageSpec.class | default "psql")
+    "class" $branchStorageClass
+    "classExplicit" (hasKey $branchStorageSpec "class")
   )
 }}
+
+{{- $mode := $spec.mode | default "auto" }}
+{{- $linkedCloneStorageClass := $spec.linkedCloneStorageClass | default "longhorn-v2-linked-clone" }}
+{{- $schedSpec := $spec.scheduling | default dict }}
+{{- $storageNvme := $schedSpec.storageNvme | default "auto" }}
 
 # ==============================================================================
 # Recovery credentials
@@ -161,6 +168,14 @@
   "source" $source
   "crossNamespace" $crossNamespace
   "branchSnapshotContentName" $branchSnapshotContentName
+  "mode" $mode
+  "effectiveMode" "snapshot"
+  "linkedCloneStorageClass" $linkedCloneStorageClass
+  "storageNvme" $storageNvme
+  "scheduleOnStorageNvme" false
+  "sourceStorageClass" ""
+  "cloneStorageClass" $branchStorageClass
+  "storageObserved" false
   "branch" $branch
   "app" $app
   "superuser" $superuser

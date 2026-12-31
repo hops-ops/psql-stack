@@ -131,7 +131,7 @@ _items = [
                     apiVersion = "pkg.crossplane.io/v1"
                     kind = "Configuration"
                     metadata.name = "hops-ops-volume-snapshot-stack"
-                    spec.package = "ghcr.io/hops-ops/volume-snapshot-stack:v0.1.4"
+                    spec.package = "ghcr.io/hops-ops/volume-snapshot-stack:v0.1.5"
                 }
                 {
                     apiVersion = "pkg.crossplane.io/v1"

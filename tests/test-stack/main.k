@@ -67,6 +67,52 @@ _items = [
         }
     }
 
+    # The config must use persisted Secret data and the plugin must receive
+    # its matching sidecar image even when the Secret reconciles later.
+    metav1alpha1.CompositionTest {
+        metadata.name = "scale-to-zero-version-reconciles-config-and-pod"
+        spec = {
+            compositionPath = "apis/psqlstacks/composition.yaml"
+            xrdPath = "apis/psqlstacks/definition.yaml"
+            timeoutSeconds = 60
+            validate = False
+            xr = stacksv1alpha1.PSQLStack {
+                metadata.name = "versioned-psql"
+                spec = {
+                    clusterName = "my-cluster"
+                    scaleToZeroPlugin.version = "v0.1.8"
+                }
+            }
+            assertResources = [
+                {
+                    apiVersion = "kubernetes.m.crossplane.io/v1alpha1"
+                    kind = "Object"
+                    metadata.name = "versioned-psql-s2z-config-secret"
+                    spec.forProvider.manifest.data.SIDECAR_IMAGE = "Z2hjci5pby94YXRhaW8vY25wZy1pLXNjYWxlLXRvLXplcm8tc2lkZWNhcjp2MC4xLjg="
+                }
+                {
+                    apiVersion = "kubernetes.m.crossplane.io/v1alpha1"
+                    kind = "Object"
+                    metadata.name = "versioned-psql-s2z-deployment"
+                    spec.forProvider.manifest.spec.template.spec.containers = [
+                        {
+                            name = "cnpg-i-scale-to-zero"
+                            image = "ghcr.io/xataio/cnpg-i-scale-to-zero:v0.1.8"
+                            env = [
+                                {name = "SIDECAR_IMAGE", value = "ghcr.io/xataio/cnpg-i-scale-to-zero-sidecar:v0.1.8"}
+                                {name = "LOG_LEVEL", value = "info"}
+                                {name = "SIDECAR_CPU_REQUEST", value = "50m"}
+                                {name = "SIDECAR_CPU_LIMIT", value = "200m"}
+                                {name = "SIDECAR_MEMORY_REQUEST", value = "64Mi"}
+                                {name = "SIDECAR_MEMORY_LIMIT", value = "64Mi"}
+                            ]
+                        }
+                    ]
+                }
+            ]
+        }
+    }
+
     # ==========================================================================
     # Test 2: custom labels merge with the stack's defaults on every composed
     # Release.

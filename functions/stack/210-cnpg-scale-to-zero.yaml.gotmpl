@@ -124,8 +124,9 @@ spec:
         namespace: {{ $ns }}
         labels: {{ $state.labels | toJson }}
       type: Opaque
-      stringData:
-        SIDECAR_IMAGE: {{ $sidecarImage | quote }}
+      # Use the persisted representation so provider-kubernetes can observe drift.
+      data:
+        SIDECAR_IMAGE: {{ $sidecarImage | b64enc | quote }}
   providerConfigRef:
     name: {{ $state.kubernetesProviderConfigRef.name }}
     kind: {{ $state.kubernetesProviderConfigRef.kind }}
@@ -328,6 +329,10 @@ spec:
               - --client-cert=/client/tls.crt
               - --server-address=:9090
               env:
+              # Keep the selected sidecar coupled to the plugin image even if
+              # the config Secret reconciles after this Deployment.
+              - name: SIDECAR_IMAGE
+                value: {{ $sidecarImage | quote }}
               - name: LOG_LEVEL
                 value: info
               - name: SIDECAR_CPU_REQUEST
